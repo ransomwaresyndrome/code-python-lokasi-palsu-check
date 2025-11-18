@@ -1,0 +1,54 @@
+# Searching extracted smali files for keywords related to mock/fake location detection.
+import os, re, textwrap, pathlib, itertools, sys, json
+
+root = "/mnt/data/smali_extracted"
+keywords = [
+    "isFromMockProvider", "ALLOW_MOCK_LOCATION", "OP_MOCK", "AppOpsManager",
+    "setTestProviderLocation", "addTestProvider", "mock_location", "mock",
+    "isMock", "is_from_mock", "ALLOW_MOCK", "getMock", "getMockProviders",
+    "providerEnabled", "setTestProviderEnabled"
+]
+
+matches = []
+for dirpath, dirnames, filenames in os.walk(root):
+    for fname in filenames:
+        if not fname.endswith(".smali"):
+            continue
+        fpath = os.path.join(dirpath, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="ignore") as f:
+                content = f.read()
+        except Exception as e:
+            continue
+        for kw in keywords:
+            for m in re.finditer(re.escape(kw), content, flags=re.IGNORECASE):
+                # extract a short context around the match
+                start = max(0, m.start()-80)
+                end = min(len(content), m.end()+80)
+                snippet = content[start:end].replace("\n", " ")
+                matches.append((kw, fpath.replace(root+"/",""), m.start(), snippet))
+# sort results by file then position, limit to first 200 matches
+matches_sorted = sorted(matches, key=lambda x: (x[1], x[2]))[:200]
+
+# summarize by keyword -> files
+summary = {}
+for kw, fpath, pos, snip in matches_sorted:
+    summary.setdefault(kw, []).append({"file": fpath, "pos": pos, "snippet": snip})
+
+# show counts per keyword and up to 5 file examples each
+output = {"total_matches": len(matches), "by_keyword": {}}
+for kw, items in summary.items():
+    output["by_keyword"][kw] = {"count": len(items), "examples": items[:5]}
+
+# Print a compact readable report
+report_lines = []
+report_lines.append(f"Found {output['total_matches']} total keyword matches in smali files.\n")
+for kw, info in output["by_keyword"].items():
+    report_lines.append(f"- {kw}: {info['count']} matches; sample files:")
+    for ex in info["examples"]:
+        report_lines.append(f"    • {ex['file']} (pos {ex['pos']})")
+        # wrap snippet
+        report_lines.append("      " + textwrap.shorten(ex['snippet'], width=180))
+report = "\n".join(report_lines)
+
+print(report)
